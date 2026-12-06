@@ -492,7 +492,7 @@ gcc, make, カーネルソース/ヘッダ, dkms がインストールされて�
 
 PX-Q1UD は USB function ごとに受信機を1つ持つため、4つのデバイスファイルが作成されます (PX-S1UD V2.0 は1つです)。すべて ISDB-T 専用です。  
 PX-W3U4 などの `/dev/px4video*` と番号が混ざらないよう、別の名前を使います。どのファイルがどの USB function に対応するかは接続順で決まるため、特定の受信機を使いたい場合は `udevadm info -a /dev/sianovideo0` で USB のポート位置を確認してください。  
-ファームウェア `isdbt_rio.inp` を `/lib/firmware` に置き、標準の `smsusb` ドライバーが同じデバイスを bind していないことを確認してください (`smsusb` と `smsdvb` を blacklist すると、USB の再列挙で標準ドライバーに奪われません)。詳細は [Siano チューナーの説明](docs/siano_tuners.md)を参照してください。
+ファームウェア `isdbt_rio.inp` を `/lib/firmware` に置き、標準の `smsusb` ドライバーが同じデバイスを bind していないことを確認してください (DKMS と deb でのインストールでは、`/etc/modprobe.d/px4-siano-blacklist.conf` で `smsusb` と `smsdvb` の自動ロードを止めます。他の Siano 製 DVB 受信機を `smsusb` で使っている場合は、このファイルを削除してください)。詳細は [Siano チューナーの説明](docs/siano_tuners.md)を参照してください。
 
 recisdb は `/dev/` 以下のパスを `--device` で明示して使います。録画例は次のとおりです。
 
