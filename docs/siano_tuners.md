@@ -8,7 +8,7 @@ Linux の USB ドライバーの ID 表では、`3275:0080` を Siano RIO 機器
 
 - **Windows:** DriverHost_PX4 は Siano RIO の USB function ごとに ISDB-T の受信機を1つ公開します。PX-S1UD V2.0 は1 function です。PX-Q1UD の4 function 構成は第三者のデバイス一覧に基づく情報で、PX-Q1UD 実機での構成確認が残っています。
 - **macOS:** DriverHost_PX4 は Windows と同じ Siano プロトコルの経路を使います。同梱の `isdbt_rio.inp` ファームウェアには `LICENCE.siano` を添付しています。
-- **Linux:** px4_drv は `3275:0080` に結び付き、Siano RIO の USB function ごとに地上デジタルの `/dev/px4video*` を1つ作ります。Linux 標準の `smsusb` ドライバーも同じ USB ID に一致して DVB frontend を公開するため、1つの USB function を所有できるのはどちらか一方のドライバーだけです。px4_drv へ結び付ける前に `smsusb` から unbind します。unbind すると、その Siano 機器を使っている録画が中断されます。ドライバーはカーネルのファームウェアローダーで `isdbt_rio.inp` を要求するため、先にシステムのファームウェア検索パスへ配置してください。
+- **Linux:** px4_drv は `3275:0080` に結び付き、Siano RIO の USB function ごとに地上デジタルの `/dev/sianovideo*` を1つ作ります (PX-W3U4 などの `/dev/px4video*` と番号が混ざらないよう別の名前です)。Linux 標準の `smsusb` ドライバーも同じ USB ID に一致して DVB frontend を公開するため、1つの USB function を所有できるのはどちらか一方のドライバーだけです。px4_drv へ結び付ける前に `smsusb` から unbind します。unbind すると、その Siano 機器を使っている録画が中断されます。ドライバーはカーネルのファームウェアローダーで `isdbt_rio.inp` を要求するため、先にシステムのファームウェア検索パスへ配置してください。
 
 Windows では、同梱の WinUSB 用 INF を `3275:0080` へ導入します。公式 BDA ドライバーと WinUSB ドライバーは同じ USB function を同時に所有できません。どちらの製品もカードリーダーを公開しないため、復号には別のカードリーダーと対応するソフトウェアが必要です。
 

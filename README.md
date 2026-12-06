@@ -255,7 +255,7 @@ python3 tools/tune_latency.py --json DriverHost_PX4.log
 > [stz2012/recpt1](https://github.com/stz2012/recpt1) や [recisdb](https://github.com/kazuki0824/recisdb-rs) では、当該機種にて C13ch ~ C62ch を正常に選局できないことが報告されています（[詳細はこちら](https://github.com/tsukumijima/px4_drv/issues/16)）。  
 > ただし、C13ch ~ C24ch 以外のチャンネルであれば、stz2012/recpt1 や recisdb でも問題なく選局・受信が可能です。
 
-PX-S1UD V2.0 / PX-Q1UD は Siano RIO 系の別プロトコルです。Windows/macOS DriverHost と Linux px4_drv の `/dev/px4video*` 経路、ファームウェア、検証状況は [Siano チューナーの説明](docs/siano_tuners.md)を参照してください。Linux 標準 `smsusb` ドライバーも同じ USB ID を扱うため、同じ USB function はどちらか一方のドライバーへ割り当てます。
+PX-S1UD V2.0 / PX-Q1UD は Siano RIO 系の別プロトコルです。Windows/macOS DriverHost と Linux px4_drv の `/dev/sianovideo*` 経路、ファームウェア、検証状況は [Siano チューナーの説明](docs/siano_tuners.md)を参照してください。Linux 標準 `smsusb` ドライバーも同じ USB ID を扱うため、同じ USB function はどちらか一方のドライバーへ割り当てます。
 
 ## インストール (Windows)
 
@@ -484,6 +484,21 @@ gcc, make, カーネルソース/ヘッダ, dkms がインストールされて�
 	/dev/pxs1urvideo0
 
 すべてのチューナーにおいて、ISDB-T のみ受信可能です。
+
+##### PLEX PX-S1UD V2.0 / PX-Q1UD を接続した場合 (実験的)
+
+	$ ls /dev/sianovideo*
+	/dev/sianovideo0  /dev/sianovideo1  /dev/sianovideo2  /dev/sianovideo3
+
+PX-Q1UD は USB function ごとに受信機を1つ持つため、4つのデバイスファイルが作成されます (PX-S1UD V2.0 は1つです)。すべて ISDB-T 専用です。  
+PX-W3U4 などの `/dev/px4video*` と番号が混ざらないよう、別の名前を使います。どのファイルがどの USB function に対応するかは接続順で決まるため、特定の受信機を使いたい場合は `udevadm info -a /dev/sianovideo0` で USB のポート位置を確認してください。  
+ファームウェア `isdbt_rio.inp` を `/lib/firmware` に置き、標準の `smsusb` ドライバーが同じデバイスを bind していないことを確認してください (`smsusb` と `smsdvb` を blacklist すると、USB の再列挙で標準ドライバーに奪われません)。詳細は [Siano チューナーの説明](docs/siano_tuners.md)を参照してください。
+
+recisdb は `/dev/` 以下のパスを `--device` で明示して使います。録画例は次のとおりです。
+
+	$ recisdb tune --device /dev/sianovideo0 --channel T27 --time 30 --no-decode /tmp/recorded.m2ts
+
+recisdb-proxy-rs には `/dev/sianovideo0` のようにパスをそのまま登録できます。Linux での実機確認は Raspberry Pi 4 で受信まで行いましたが、上記の録画例は動作を確認したものではありません。
 
 ##### e-Better DTV03A-1TU を接続した場合
 
