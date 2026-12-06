@@ -91,6 +91,12 @@
 #endif
 #define TORNE_USB_MAX_CHRDEV	(TORNE_USB_MAX_DEVICE * TORNE_CHRDEV_NUM)
 
+/* PX-Q1UD は USB function ごとに 1 受信機を持つため、4 受信機分の USB デバイスが接続される。 */
+#ifndef SIANO_USB_MAX_DEVICE
+#define SIANO_USB_MAX_DEVICE	64
+#endif
+#define SIANO_USB_MAX_CHRDEV	(SIANO_USB_MAX_DEVICE * SIANO_CHRDEV_NUM)
+
 
 struct px4_usb_context {
 	enum px4_usb_device_type type;
@@ -343,7 +349,7 @@ static int px4_usb_probe(struct usb_interface *intf,
 
 		ctx->type = SIANO_USB_DEVICE;
 		ret = siano_device_init(&ctx->ctx.siano, dev, intf,
-					px4_usb_chrdev_ctx[PX4_USB_DEVICE],
+					px4_usb_chrdev_ctx[SIANO_USB_DEVICE],
 					&ctx->quit_completion);
 		break;
 
@@ -594,6 +600,19 @@ int px4_usb_register(void)
 		goto fail_torne;
 	}
 
+	/*
+	 * Siano は PX4 系の「S, S, T, T」の並びを前提にする px4video* とは別の名前にする。
+	 * px4video* へ混ぜると、同時接続した PX-W3U4 等と接続順で番号が入れ替わり、
+	 * recpt1 や recisdb に渡すデバイスパスを取り違える。
+	 */
+	ret = ptx_chrdev_context_create("siano", "sianovideo",
+					SIANO_USB_MAX_CHRDEV,
+					&px4_usb_chrdev_ctx[SIANO_USB_DEVICE]);
+	if (ret) {
+		pr_err("px4_usb_register: ptx_chrdev_context_create(\"siano\") failed.\n");
+		goto fail_siano;
+	}
+
 	ret = usb_register(&px4_usb_driver);
 	if (ret) {
 		pr_err("px4_usb_register: usb_register() failed.\n");
@@ -603,6 +622,9 @@ int px4_usb_register(void)
 	return 0;
 
 fail_usb:
+	ptx_chrdev_context_destroy(px4_usb_chrdev_ctx[SIANO_USB_DEVICE]);
+
+fail_siano:
 	ptx_chrdev_context_destroy(px4_usb_chrdev_ctx[TORNE_USB_DEVICE]);
 
 fail_torne:
@@ -636,6 +658,7 @@ fail:
 void px4_usb_unregister(void)
 {
 	usb_deregister(&px4_usb_driver);
+	ptx_chrdev_context_destroy(px4_usb_chrdev_ctx[SIANO_USB_DEVICE]);
 	ptx_chrdev_context_destroy(px4_usb_chrdev_ctx[TORNE_USB_DEVICE]);
 	ptx_chrdev_context_destroy(px4_usb_chrdev_ctx[ISDBT2071_USB_DEVICE]);
 	ptx_chrdev_context_destroy(px4_usb_chrdev_ctx[PXS1UR_USB_DEVICE]);

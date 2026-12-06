@@ -49,6 +49,7 @@ struct siano_device {
 	bool protocol_failed;
 	bool locked;
 	bool stats_valid;
+	bool first_data_received;
 	bool pid_filter_configured;
 	bool capture_enabled;
 	bool streaming;
