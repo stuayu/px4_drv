@@ -24,6 +24,9 @@
 #define SIANO_INIT_TIMEOUT_MS 30000U
 #define SIANO_USB_BUFFER_SIZE 0x2000U
 #define SIANO_USB_URB_NUM 10U
+/* ISDB-T の UHF 13ch の中心周波数 473.143 MHz から 62ch の 767.143 MHz までを含む範囲。 */
+#define SIANO_UHF_MIN_KHZ 470000U
+#define SIANO_UHF_MAX_KHZ 770000U
 #define SIANO_TS_SYNC_COUNT 4U
 #define SIANO_TS_SYNC_SIZE (188U * SIANO_TS_SYNC_COUNT)
 
@@ -498,6 +501,15 @@ static int siano_ensure_streaming(struct siano_device *device)
 	spin_lock_irq(&device->stream.lock);
 	device->stream.remain_len = 0;
 	spin_unlock_irq(&device->stream.lock);
+	/*
+	 * 転送を止めたあとの RIO は、bulk エンドポイントのデータトグルが食い違い、次の
+	 * 転送が全て -EPROTO になって応答しなくなることがある (ロックしない選局の失敗の
+	 * 直後に再現)。転送が飛んでいない今のうちに clear halt してから再開する。
+	 */
+	usb_clear_halt(device->bus.usb.dev,
+		       usb_rcvbulkpipe(device->bus.usb.dev, device->in_endpoint));
+	usb_clear_halt(device->bus.usb.dev,
+		       usb_sndbulkpipe(device->bus.usb.dev, 0x02));
 	ret = itedtv_bus_start_streaming(&device->bus,
 					 siano_stream_handler, device);
 	if (!ret)
@@ -505,20 +517,74 @@ static int siano_ensure_streaming(struct siano_device *device)
 	return ret;
 }
 
+/*
+ * 応答が途絶えた RIO の USB 通信を回復する。
+ *
+ * 範囲外の周波数への選局などで RIO が応答しなくなると、以後は全ての bulk IN 転送が
+ * -EPROTO で終わり、USB の再列挙まで戻らなかった。bulk IN/OUT のエンドポイントを
+ * clear halt (データトグルの初期化) すると、再列挙なしで GET_VERSION に応答する
+ * ことを実機 (PX-Q1UD) で確認している。転送が飛んでいる間は clear halt できないため、
+ * ストリームを止めてから行い、プロトコル状態を作り直させる。
+ * 呼び出し側は operation_lock を保持すること。
+ */
+static int siano_recover_endpoints(struct siano_device *device)
+{
+	struct usb_device *usb_dev = device->bus.usb.dev;
+	unsigned long flags;
+	int ret_in, ret_out;
+
+	if (!atomic_read(&device->available))
+		return -ENODEV;
+
+	if (device->streaming) {
+		itedtv_bus_stop_streaming(&device->bus);
+		device->streaming = false;
+	}
+	ret_in = usb_clear_halt(usb_dev,
+				usb_rcvbulkpipe(usb_dev, device->in_endpoint));
+	ret_out = usb_clear_halt(usb_dev, usb_sndbulkpipe(usb_dev, 0x02));
+	dev_warn(device->dev,
+		 "Siano: recovering endpoints after no response (clear halt in: %d, out: %d)\n",
+		 ret_in, ret_out);
+	if (ret_in || ret_out)
+		return ret_in ? ret_in : ret_out;
+
+	/* 再試行では応答の有無から確かめ直すため、中断した選局と前回の初期化結果は引き継がない。 */
+	spin_lock_irqsave(&device->state_lock, flags);
+	device->protocol_failed = false;
+	device->protocol_initialized = false;
+	device->pid_filter_configured = false;
+	device->locked = false;
+	device->stats_valid = false;
+	device->expected_response = 0;
+	spin_unlock_irqrestore(&device->state_lock, flags);
+	return 0;
+}
+
 static int siano_ensure_protocol(struct siano_device *device)
 {
 	int ret;
 	unsigned long flags;
 	bool initialized, failed;
+	bool recovered = false;
 
+retry:
 	spin_lock_irqsave(&device->state_lock, flags);
 	initialized = device->protocol_initialized;
 	failed = device->protocol_failed;
 	spin_unlock_irqrestore(&device->state_lock, flags);
 	if (!atomic_read(&device->available))
 		return -ENODEV;
-	if (failed)
-		return -EIO;
+	if (failed) {
+		/* 一度失敗した状態を黙って再利用せず、回復を試みてから再初期化する。 */
+		if (recovered)
+			return -EIO;
+		ret = siano_recover_endpoints(device);
+		if (ret)
+			return ret;
+		recovered = true;
+		goto retry;
+	}
 	ret = siano_ensure_streaming(device);
 	if (ret || initialized)
 		return ret;
@@ -527,6 +593,12 @@ static int siano_ensure_protocol(struct siano_device *device)
 		if (device->streaming) {
 			itedtv_bus_stop_streaming(&device->bus);
 			device->streaming = false;
+		}
+		/* 初期化で応答がなかった場合は、同じ呼び出しの中で 1 回だけ回復を試みる。 */
+		if (ret == -ETIMEDOUT && !recovered) {
+			recovered = true;
+			if (!siano_recover_endpoints(device))
+				goto retry;
 		}
 		return ret;
 	}
@@ -590,6 +662,13 @@ static int siano_chrdev_tune(struct ptx_chrdev *chrdev,
 	frequency_hz = (u64)params->freq * 1000U;
 	if (!frequency_hz || frequency_hz > 0xffffffffU)
 		return -ERANGE;
+	/*
+	 * RIO は UHF (13ch〜62ch) だけを受信できる。VHF や CATV 帯 (約 111 MHz 以上 470 MHz 未満)
+	 * へ TUNE_REQ を送ると復調がロックしないだけでなく、次の転送から RIO が応答しなくなる
+	 * (実機で再現)。応答しなくなる前に、送信せず帯域外として断る。
+	 */
+	if (params->freq < SIANO_UHF_MIN_KHZ || params->freq > SIANO_UHF_MAX_KHZ)
+		return -EINVAL;
 
 	mutex_lock(&device->operation_lock);
 	ret = siano_ensure_protocol(device);
@@ -875,6 +954,14 @@ int siano_device_init(struct siano_device *device, struct device *dev,
 	ret = siano_find_endpoints(device, intf);
 	if (ret)
 		return ret;
+
+	/*
+	 * 直前に別のドライバー (標準の smsusb など) が使った RIO は、bulk エンドポイントの
+	 * データトグルが食い違い、最初の GET_VERSION に応答しないことがある。
+	 * 転送を始める前に clear halt しておく。失敗しても、最初の通信で回復を試みる。
+	 */
+	usb_clear_halt(usb_dev, usb_rcvbulkpipe(usb_dev, device->in_endpoint));
+	usb_clear_halt(usb_dev, usb_sndbulkpipe(usb_dev, 0x02));
 
 	get_device(dev);
 	kref_init(&device->kref);
