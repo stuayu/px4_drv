@@ -10,6 +10,8 @@
 #include <linux/slab.h>
 #include <linux/sched.h>
 #include <linux/uaccess.h>
+#include <linux/printk.h>
+#include <linux/ratelimit.h>
 
 static void ringbuffer_free_nolock(struct ringbuffer *ringbuf);
 static void ringbuffer_lock(struct ringbuffer *ringbuf);
@@ -31,6 +33,8 @@ int ringbuffer_create(struct ringbuffer **ringbuf)
 	atomic_set(&p->actual_size, 0);
 	atomic_set(&p->head, 0);
 	atomic_set(&p->tail, 0);
+	atomic64_set(&p->dropped_bytes, 0);
+	atomic64_set(&p->dropped_events, 0);
 
 	*ringbuf = p;
 
@@ -247,6 +251,12 @@ int ringbuffer_write_atomic(struct ringbuffer *ringbuf,
 
 	write_size = likely(actual_size + *len <= buf_size) ? *len
 							    : (buf_size - actual_size);
+	/*
+	 * 長さが 188 の倍数の書き込みは TS パケット列とみなし、溢れる場合も
+	 * 入る分をパケット単位で書く (途中で切ると以降の境界がずれる)。
+	 */
+	if (unlikely(write_size < *len && (*len % 188) == 0))
+		write_size -= write_size % 188;
 	if (likely(write_size)) {
 		if (likely(tail + write_size <= buf_size)) {
 			memcpy(p + tail, buf, write_size);
@@ -269,8 +279,15 @@ int ringbuffer_write_atomic(struct ringbuffer *ringbuf,
 	    atomic_read(&ringbuf->wait_count)))
 		wake_up(&ringbuf->wait);
 
-	if (unlikely(*len != write_size))
+	if (unlikely(*len != write_size)) {
+		size_t dropped = *len - write_size;
+		long long total_bytes = atomic64_add_return(dropped, &ringbuf->dropped_bytes);
+		long long total_events = atomic64_add_return(1, &ringbuf->dropped_events);
+
+		pr_warn_ratelimited("ringbuffer: overflow, dropped %zu bytes, %lld bytes in %lld writes total\n",
+				   dropped, total_bytes, total_events);
 		ret = -EOVERFLOW;
+	}
 
 	*len = write_size;
 

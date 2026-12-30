@@ -22,6 +22,8 @@ struct ringbuffer {
 	atomic_t actual_size;
 	atomic_t head;	// read
 	atomic_t tail;	// write
+	atomic64_t dropped_bytes;
+	atomic64_t dropped_events;
 };
 
 int ringbuffer_create(struct ringbuffer **ringbuf);

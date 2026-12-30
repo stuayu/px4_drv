@@ -7,6 +7,8 @@
 
 #include <windows.h>
 
+#include "msg.h"
+
 namespace px4 {
 
 namespace {
@@ -17,6 +19,8 @@ namespace {
  * 通常時から大きく離れたこの上限で初期化を諦める
  */
 constexpr unsigned int PURGE_TIMEOUT_MS = 1000;
+/* 欠落の警告は受信の高頻度経路から出すため、最大でこの間隔に1回までにする。 */
+constexpr std::uint64_t DROP_LOG_INTERVAL_MS = 10000;
 
 } // namespace
 
@@ -28,6 +32,9 @@ RingBuffer::RingBuffer(std::size_t size)
 	tail_(0),
 	wait_(false),
 	rw_count_(0),
+	dropped_bytes_(0),
+	dropped_events_(0),
+	last_drop_log_ms_(0),
 	wait_lock_(),
 	wait_cond_()
 {
@@ -193,6 +200,25 @@ bool RingBuffer::Write(const void *buf, std::size_t &size) noexcept
 	}
 
 	NotifyIdle();
+
+	if (write_size < size) {
+		const std::size_t dropped = size - write_size;
+		std::uint64_t total_bytes = dropped_bytes_.fetch_add(dropped, std::memory_order_relaxed) + dropped;
+		std::uint64_t total_events = dropped_events_.fetch_add(1, std::memory_order_relaxed) + 1;
+		const std::uint64_t now_ms = static_cast<std::uint64_t>(
+			std::chrono::duration_cast<std::chrono::milliseconds>(
+				std::chrono::steady_clock::now().time_since_epoch()).count());
+		std::uint64_t last = last_drop_log_ms_.load(std::memory_order_relaxed);
+		if (now_ms >= last + DROP_LOG_INTERVAL_MS &&
+		    last_drop_log_ms_.compare_exchange_strong(last, now_ms, std::memory_order_acq_rel) &&
+		    px4_log_enabled(PX4_LOG_WARN, PX4_LOG_CAT_TS)) {
+			msg_log_at(PX4_LOG_WARN, PX4_LOG_CAT_TS,
+				  "RingBuffer overflow: dropped %llu bytes in this Write, %llu bytes in %llu writes total\n",
+				  static_cast<unsigned long long>(dropped),
+				  static_cast<unsigned long long>(total_bytes),
+				  static_cast<unsigned long long>(total_events));
+		}
+	}
 
 	bool ret = (size == write_size);
 
