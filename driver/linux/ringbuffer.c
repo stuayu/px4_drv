@@ -11,6 +11,7 @@
 #include <linux/sched.h>
 #include <linux/uaccess.h>
 #include <linux/printk.h>
+#include <linux/ratelimit.h>
 
 static void ringbuffer_free_nolock(struct ringbuffer *ringbuf);
 static void ringbuffer_lock(struct ringbuffer *ringbuf);
