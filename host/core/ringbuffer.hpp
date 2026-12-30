@@ -40,6 +40,9 @@ private:
 	std::atomic_intptr_t tail_;	// write
 	std::atomic_bool wait_;
 	std::atomic_intptr_t rw_count_;
+	std::atomic_uint64_t dropped_bytes_;
+	std::atomic_uint64_t dropped_events_;
+	std::atomic_uint64_t last_drop_log_ms_;
 	std::mutex wait_lock_;
 	std::condition_variable wait_cond_;
 };
