@@ -16,6 +16,12 @@
 #include <string.h>
 #endif
 
+static void tsmf_reset_tlv(struct tsmf_filter *filter)
+{
+	filter->tlv_size = 0;
+	filter->tlv_active = false;
+}
+
 static bool tsmf_stream_flag(const u8 *flags, int stream)
 {
 	return (flags[stream / 8] & (0x80 >> (stream % 8))) ? true : false;
@@ -68,7 +74,7 @@ static void tsmf_parse_header(struct tsmf_filter *filter, const u8 *packet)
 
 	/* 選ぶ TS か形式が変わったときは、TLV の断片を連結しない */
 	if (stream != filter->stream || output_tlv != filter->output_tlv)
-		filter->tlv_size = 0;
+		tsmf_reset_tlv(filter);
 
 	for (i = 0; i < TSMF_SLOT_NUM; i++)
 		filter->slot_stream[i] = (i & 1) ? (packet[73 + (i / 2)] & 0x0f) : (packet[73 + (i / 2)] >> 4);
@@ -84,7 +90,7 @@ static void tsmf_parse_header(struct tsmf_filter *filter, const u8 *packet)
 static bool tsmf_append_tlv(struct tsmf_filter *filter, const u8 *data, size_t size)
 {
 	if (size > sizeof(filter->tlv_buf) - filter->tlv_size) {
-		filter->tlv_size = 0;
+		tsmf_reset_tlv(filter);
 		return false;
 	}
 
@@ -101,28 +107,30 @@ static size_t tsmf_extract_tlv(struct tsmf_filter *filter, const u8 *packet, siz
 
 	if ((packet[1] & 0xa0) || (((packet[1] & 0x1f) << 8) | packet[2]) != 0x002d) {
 		if (packet[1] & 0x80)
-			filter->tlv_size = 0;
+			tsmf_reset_tlv(filter);
 		return out_size;
 	}
 
 	if (!(packet[1] & 0x40)) {
-		if (filter->tlv_size)
+		if (filter->tlv_active)
 			tsmf_append_tlv(filter, packet + 3, 185);
 		return out_size;
 	}
 
 	start = packet[3] + 4;
-	if (start >= 188) {
-		filter->tlv_size = 0;
+	if (start > 188) {
+		tsmf_reset_tlv(filter);
 		return out_size;
 	}
 
-	if (filter->tlv_size && tsmf_append_tlv(filter, packet + 4, start - 4)) {
+	/* ポインター 184 (start == 188) は、TLV がこのパケットの終わりで終わり、次の TLV が次のパケットから始まることを示す */
+	if (filter->tlv_active && tsmf_append_tlv(filter, packet + 4, start - 4)) {
 		memcpy(filter->tlv_out + out_size, filter->tlv_buf, filter->tlv_size);
 		out_size += filter->tlv_size;
 	}
 
-	filter->tlv_size = 0;
+	tsmf_reset_tlv(filter);
+	filter->tlv_active = true;
 	tsmf_append_tlv(filter, packet + start, 188 - start);
 
 	return out_size;
@@ -143,7 +151,7 @@ static size_t tsmf_flush_frame(struct tsmf_filter *filter, const u8 **out)
 			if (!(filter->frame[i + 1] & 0x80) && pid != 0x002d && pid != 0x1fff) {
 				filter->tlv_rejected = true;
 				filter->output_tlv = false;
-				filter->tlv_size = 0;
+				tsmf_reset_tlv(filter);
 				break;
 			}
 		}
@@ -177,7 +185,7 @@ void tsmf_filter_init(struct tsmf_filter *filter, int stream_index, bool discard
 	filter->stream = -1;
 	filter->slot = -1;
 	filter->frame_size = 0;
-	filter->tlv_size = 0;
+	tsmf_reset_tlv(filter);
 }
 
 static bool tsmf_is_null_packet(const u8 *packet)
@@ -226,7 +234,7 @@ size_t tsmf_filter_packet(struct tsmf_filter *filter, const u8 *packet, const u8
 		if (filter->slot == TSMF_SLOT_NUM)
 			size = tsmf_flush_frame(filter, out);
 		else
-			filter->tlv_size = 0;
+			tsmf_reset_tlv(filter);
 
 		tsmf_parse_header(filter, packet);
 		return size;
@@ -258,7 +266,7 @@ size_t tsmf_filter_packet(struct tsmf_filter *filter, const u8 *packet, const u8
 			size = tsmf_flush_frame(filter, out);
 
 		filter->slot = -1;
-		filter->tlv_size = 0;
+		tsmf_reset_tlv(filter);
 		return size;
 	}
 
@@ -280,7 +288,7 @@ void tsmf_filter_resync(struct tsmf_filter *filter)
 {
 	filter->slot = -1;
 	filter->frame_size = 0;
-	filter->tlv_size = 0;
+	tsmf_reset_tlv(filter);
 }
 
 enum tsmf_filter_state tsmf_filter_get_state(const struct tsmf_filter *filter)

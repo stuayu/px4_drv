@@ -60,6 +60,7 @@ struct tsmf_filter {
 	u8 frame[TSMF_SLOT_NUM * 188];
 	/* TLV パケットは複数の TS パケットにまたがるため、完成するまで蓄積する */
 	size_t tlv_size;
+	bool tlv_active;	/* TLV の境界を見つけて組み立て中か (境界ちょうどでは tlv_size が 0) */
 	u8 tlv_buf[TSMF_TLV_MAX_SIZE];
 	/* 1フレームで完成する TLV は、蓄積中の1つとフレーム内の新しいデータを合わせた量を超えない */
 	u8 tlv_out[TSMF_TLV_MAX_SIZE + (TSMF_SLOT_NUM * 188)];
