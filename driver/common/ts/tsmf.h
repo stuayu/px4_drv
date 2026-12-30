@@ -18,6 +18,8 @@
 /* TSMF の TS は、ヘッダーで有効な TS を相対 TS 番号の順に並べ、0 から数えた番号 (TS0〜TS14) で選ぶ
  * BS の TS0・TS1 と同じく、ヘッダーに書かれた相対 TS 番号そのものではなく、有効な TS の並びの中の位置を表す */
 #define TSMF_STREAM_MAX		14
+/* TSMF を分離せず、ヘッダーを含む全スロットを出す (複数搬送波の合成用。DriverHost の PX-MLT だけが対応) */
+#define TSMF_STREAM_ALL		15
 
 /* ヘッダーが届かずに素通しと判断するまでのパケット数 (1フレームは53パケットで、受信の誤りでヘッダーを数回落としても誤判定しない長さ) */
 #define TSMF_DETECT_PACKETS	(53 * 8)

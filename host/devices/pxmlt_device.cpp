@@ -827,7 +827,8 @@ int PxMltDevice::PxMltReceiver::SetFrequency()
 
 	// ISDB-C は、TSMF のヘッダーの有無を受信した TS から判断するため、選局のたびに TSMF の分離を通す
 	// J.83 Annex B は TSMF を使わないため、地デジと同じく分離を通さずにブリッジで null パケットを除く
-	const bool tsmf = (params_.system == px4::SystemType::ISDB_C);
+	const bool cable = (params_.system == px4::SystemType::ISDB_C);
+	const bool tsmf = cable && params_.tsmf_stream != TSMF_STREAM_ALL;
 
 	if (tsmf_ && !tsmf) {
 		stream_buf_->StopTsmf();
@@ -835,7 +836,7 @@ int PxMltDevice::PxMltReceiver::SetFrequency()
 	}
 
 	// TSMF はヘッダーからの位置で TS を選ぶため、ブリッジで null パケットを除くと位置がずれる
-	ret = SetNullPacketFilter(!tsmf);
+	ret = SetNullPacketFilter(!cable);
 	if (ret)
 		return ret;
 

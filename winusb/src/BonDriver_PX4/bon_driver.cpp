@@ -547,13 +547,20 @@ const DWORD BonDriver::GetReadyCount(void)
 const BOOL BonDriver::GetTsStream(BYTE *pDst, DWORD *pdwSize, DWORD *pdwRemain)
 {
 	BYTE *src;
+	DWORD capacity;
 
-	if (!pDst)
+	if (!pDst || !pdwSize)
 		return FALSE;
+
+	capacity = *pdwSize;
 
 	// コピー型はコピー先の容量を受け取らないため、他の BonDriver と同じくポインター型で取り出した1つのバッファー分をコピーする
 	if (!GetTsStream(&src, pdwSize, pdwRemain))
 		return FALSE;
+
+	/* BYTE** version returns the whole remaining buffer, so clamp to the caller's capacity. */
+	if (*pdwSize > capacity)
+		*pdwSize = capacity;
 
 	std::memcpy(pDst, src, *pdwSize);
 

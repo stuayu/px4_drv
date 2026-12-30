@@ -71,7 +71,7 @@ bool ReceiverBase::SetParameters(const px4::command::ParameterSet &param_set) no
 
 		// J.83 Annex B は TSMF を使わないため、ISDB-C だけで受け付ける
 		case px4::command::ParameterType::TSMF_STREAM:
-			if (params_.system != px4::SystemType::ISDB_C || param_set.params[i].value > TSMF_STREAM_MAX)
+			if (params_.system != px4::SystemType::ISDB_C || param_set.params[i].value > TSMF_STREAM_ALL)
 				return false;
 			params_.tsmf_stream = param_set.params[i].value;
 			break;

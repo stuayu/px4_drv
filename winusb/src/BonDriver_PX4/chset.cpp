@@ -326,7 +326,8 @@ bool ChannelSet::ParseCable(char **head, char **tail, px4::SystemType system, Ch
 		return false;
 	Split(head, tail, '\t');
 	if (!*tail) {
-		if (physical_channel > 112 || !parse(*head, 0, 14, value))
+		// 15 は TSMF を分離しない指定 (tsmf.h の TSMF_STREAM_ALL)
+		if (physical_channel > 112 || !parse(*head, 0, 15, value))
 			return false;
 		ch.ptx_ch = static_cast<std::uint32_t>(physical_channel);
 		ch.tsmf_stream = static_cast<std::uint8_t>(value);

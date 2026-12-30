@@ -59,6 +59,8 @@ int WINAPI wWinMain(_In_ HINSTANCE hInstance, _In_opt_ HINSTANCE hPrevInstance, 
 	px4::util::path::Init(hInstance);
 
 	SetCurrentDirectoryW(px4::util::path::GetDir().c_str());
+	msg_set_mode((enum msg_mode)(MSG_MODE_DEBUGGER | MSG_MODE_LOG_FILE));
+	msg_open_file((px4::util::path::GetFileBase() + L".log").c_str());
 
 	/* ログの設定。環境変数 PX4_LOG_* は INI の値より優先する。 */
 	{
