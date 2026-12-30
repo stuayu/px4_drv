@@ -43,19 +43,20 @@ std::wstring WriteTemp(const char *body)
 
 int wmain(int argc, wchar_t **argv)
 {
-	// ISDB-C の行は物理チャンネル番号 (0〜112) と TSMF の TS 番号 (0〜14) の2列で、中心周波数では書けない
+	// ISDB-C の行は物理チャンネル番号 (0〜112) と TSMF の TS 番号 (0〜14、または分離しない指定の 15) の2列で、中心周波数では書けない
 	const char *isdbc_body =
 		"$CATV\t0\r\n"
 		"ch0\t0\t0\t0\t0\r\n"
 		"ch112\t0\t1\t112\t14\r\n"
 		"ch113\t0\t2\t113\t0\r\n"
 		"f93250\t0\t3\t93250\t0\r\n"
-		"ts15\t0\t4\t51\t15\r\n"
+		"ts16\t0\t4\t51\t16\r\n"
 		"ts99\t0\t5\t51\t99\r\n"
 		"extra\t0\t6\t51\t0\t0\t0\t0\t0\t0\t0\t0\r\n"
 		"short\t0\t7\t51\r\n"
 		"suffix\t0\t8\t51x\t0\r\n"
-		"h001\t0\t9\tH001\t0\r\n";
+		"h001\t0\t9\tH001\t0\r\n"
+		"raw\t0\t10\t79\t15\r\n";
 	std::wstring path = WriteTemp(isdbc_body);
 
 	px4::ChannelSet isdbc_loose;
@@ -66,6 +67,8 @@ int wmain(int argc, wchar_t **argv)
 	CHECK(ch0.ptx_ch == 0 && ch0.tsmf_stream == 0);
 	const auto &ch112 = isdbc_loose.GetChannel(0, 1);
 	CHECK(ch112.ptx_ch == 112 && ch112.tsmf_stream == 14);
+	const auto &raw = isdbc_loose.GetChannel(0, 10);
+	CHECK(raw.ptx_ch == 79 && raw.tsmf_stream == 15);
 
 	// 不正な行は、厳しくない読み込みでは読み飛ばされる
 	for (std::uint32_t id : { 2u, 3u, 4u, 5u, 6u, 7u, 8u, 9u })

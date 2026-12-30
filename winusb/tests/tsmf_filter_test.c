@@ -228,6 +228,39 @@ int main(void)
 		feed(hdr);
 		CHECK(!filter.tlv_rejected && filter.output_tlv);
 
+		/* ポインター 184 の開始パケットは、TLV がこのパケットの終わりで終わることを示し、前の TLV を捨てない */
+		tsmf_filter_init(&filter, 0, false, 0);
+		out_size = 0;
+		feed(hdr);
+		make_packet(packet, 0x002d, 'A');
+		packet[1] |= 0x40;
+		packet[3] = 0;
+		feed(packet);
+		make_packet(packet, 0x002d, 'B');
+		packet[1] |= 0x40;
+		packet[3] = 184;
+		feed(packet);
+		make_packet(packet, 0x002d, 'C');
+		feed(packet);
+		/* 4番目のスロットは別の TS なので、次のフレームの先頭で次の開始パケットを送る */
+		for (i = 3; i < TSMF_SLOT_NUM; i++) {
+			make_packet(packet, 0x0100, 0xee);
+			feed(packet);
+		}
+		feed(hdr);
+		make_packet(packet, 0x002d, 'E');
+		packet[1] |= 0x40;
+		packet[3] = 0;
+		feed(packet);
+		/* 選ぶ TS のスロットは null にする。ほかの PID を入れると MPEG-2 TS と判断される */
+		for (i = 1; i < TSMF_SLOT_NUM; i++) {
+			make_packet(packet, (i < 3) ? 0x1fff : 0x0100, 0xee);
+			feed(packet);
+		}
+		feed(hdr);
+		CHECK(out_size == 184 + 184 + 185);
+		CHECK(out_buf[0] == 'A' && out_buf[184] == 'B' && out_buf[368] == 0x10 && out_buf[369] == 'C');
+
 		tsmf_filter_init(&filter, 1, false, 0);
 		out_size = 0;
 		feed(hdr);
